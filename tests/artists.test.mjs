@@ -217,23 +217,23 @@ test("status do @ vindo do checkArtistHandle", () => {
 // ---------------------------------------------------------------------------
 
 test("celular: tira espaços, parênteses e traços; 10 a 15 dígitos com + opcional", () => {
-  assert.equal(normalizePhone("+55 (71) 9 9184-2260"), "+5571991842260");
-  assert.equal(normalizePhone("(71) 99184‑2260"), "71991842260");
-  assert.equal(contactPhoneError("+55 (71) 9 9184-2260"), null);
+  assert.equal(normalizePhone("+55 (71) 9 8765-4321"), "+5571987654321");
+  assert.equal(normalizePhone("(71) 98765‑4321"), "71987654321");
+  assert.equal(contactPhoneError("+55 (71) 9 8765-4321"), null);
   assert.equal(contactPhoneError("(71) 3333-4444"), null);
   assert.equal(contactPhoneError(""), null);
   assert.equal(contactPhoneError("   "), null);
-  for (const phone of ["123456789", "+1234567890123456", "71.99184.2260", "55+71999999999", "71 9918A-2260"]) {
+  for (const phone of ["123456789", "+1234567890123456", "71.98765.4321", "55+71999999999", "71 9876A-4321"]) {
     assert.ok(contactPhoneError(phone), phone);
   }
 });
 
 test("e-mail de contato é opcional, validado e minúsculo", () => {
   assert.equal(contactEmailError(""), null);
-  assert.equal(contactEmailError("Contato@TrioBemBahia.com.br"), null);
+  assert.equal(contactEmailError("Contato@ExemploBanda.com.br"), null);
   assert.match(contactEmailError("contato@"), /formato/);
-  const form = normalizeArtistForm({ ...emptyArtistForm("uid-1"), name: "Trio", contactEmail: " Contato@TrioBemBahia.COM.br " });
-  assert.equal(form.contactEmail, "contato@triobembahia.com.br");
+  const form = normalizeArtistForm({ ...emptyArtistForm("uid-1"), name: "Trio", contactEmail: " Contato@ExemploBanda.COM.br " });
+  assert.equal(form.contactEmail, "contato@exemplobanda.com.br");
 });
 
 // ---------------------------------------------------------------------------
@@ -279,7 +279,7 @@ test("criar manda só os opcionais preenchidos, já limpos", () => {
     bio: "  Axé raiz de Salvador.  ",
     verified: true,
     imageRightsConfirmed: true,
-    contactPhone: "+55 (71) 9 9184-2260",
+    contactPhone: "+55 (71) 9 8765-4321",
   });
   assert.deepEqual(createArtistInput(form), {
     handle: "triobembahia",
@@ -290,7 +290,7 @@ test("criar manda só os opcionais preenchidos, já limpos", () => {
     verified: true,
     managerUid: "uid-1",
     imageRightsConfirmed: true,
-    contactPhone: "+5571991842260",
+    contactPhone: "+5571987654321",
   });
   const empty = createArtistInput(normalizeArtistForm({ ...emptyArtistForm(""), name: "Nenho", handle: "nenho" }));
   assert.deepEqual(empty, { handle: "nenho", name: "Nenho", verified: false, imageRightsConfirmed: false });
@@ -314,7 +314,7 @@ const SAMPLE = parseArtist("triobembahia", {
 
 const SAMPLE_PRIVATE = parseArtistPrivate({
   email: "contato@trio.com",
-  phone: "+5571991842260",
+  phone: "+5571987654321",
   managerUid: "uid-1",
   managerName: "Iara Costa",
   imageRightsConfirmed: true,
@@ -328,7 +328,7 @@ test("formulário lê os dois documentos; sem o privado, gestor, autorização e
   assert.equal(full.managerUid, "uid-1");
   assert.equal(full.imageRightsConfirmed, true);
   assert.equal(full.contactEmail, "contato@trio.com");
-  assert.equal(full.contactPhone, "+5571991842260");
+  assert.equal(full.contactPhone, "+5571987654321");
 
   const waiting = artistFormFromArtist(SAMPLE, null);
   assert.deepEqual(pickPrivateFields(waiting), {

@@ -426,7 +426,7 @@ export function isBlockingHandleStatus(status: HandleStatus): boolean {
 
 export const PHONE_PATTERN = /^\+?\d{10,15}$/;
 
-/** Tira espaços, parênteses e traços, como o servidor guarda ("+55 (71) 9 9184-2260" vira "+5571991842260"). */
+/** Tira espaços, parênteses e traços, como o servidor guarda ("+55 (71) 9 8765-4321" vira "+5571987654321"). */
 export function normalizePhone(phone: string): string {
   return phone.replace(/[\s()\-‐-―−]/g, "");
 }
