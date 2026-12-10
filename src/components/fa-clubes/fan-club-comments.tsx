@@ -16,6 +16,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterChips } from "@/components/ui/filter-bar";
 import { Notice } from "@/components/ui/notice";
+import { useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { UNCERTAIN_RETRY_TEXT } from "@/lib/errors";
@@ -379,10 +380,11 @@ export function PostCommentsDialog({ post, club, member, onClose }: { post: FanC
   const [changed, setChanged] = useState(false);
   const [round, setRound] = useState(0);
   const [notice, setNotice] = useState<{ key: number; text: string } | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [confirmKey, setConfirmKey] = useState(0);
+  // A confirmação fecha de vez quando a permissão de editar cai (antes, ela
+  // ficava guardada escondida, e o diálogo dos comentários não fechava).
+  const confirm = useEditRequest<ConfirmRequest>(canEdit);
   const [pendingRefresh, setPendingRefresh] = useState(false);
-  if (pendingRefresh && confirm === null) {
+  if (pendingRefresh && confirm.request === null) {
     setPendingRefresh(false);
     setRound((value) => value + 1);
   }
@@ -393,7 +395,7 @@ export function PostCommentsDialog({ post, club, member, onClose }: { post: FanC
   }
 
   function close() {
-    if (confirm) return;
+    if (confirm.request) return;
     onClose(changed);
     setChanged(false);
     setNotice(null);
@@ -401,7 +403,7 @@ export function PostCommentsDialog({ post, club, member, onClose }: { post: FanC
 
   function ask(comment: FanClubComment, decision: CommentDecision) {
     const { title, body } = commentDecisionText(decision, comment);
-    setConfirm({
+    confirm.open({
       title,
       body: `${body} ${FAN_CLUB_AUDIT_TEXT}`,
       confirmLabel: commentDecisionLabel(decision, comment.status),
@@ -419,7 +421,6 @@ export function PostCommentsDialog({ post, club, member, onClose }: { post: FanC
       blocksRetry: blocksCommentRetry,
       onOrphan: markStale,
     });
-    setConfirmKey((value) => value + 1);
   }
 
   return (
@@ -434,11 +435,11 @@ export function PostCommentsDialog({ post, club, member, onClose }: { post: FanC
         {post ? <PostCommentsList key={post.id} post={post} club={club} member={member} canEdit={canEdit} round={round} notice={notice} onAsk={ask} onClose={close} /> : null}
       </Dialog>
       <ConfirmDialog
-        key={`confirmar-comentario-${confirmKey}`}
-        request={canEdit && post ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-comentario-${confirm.key}`}
+        request={post ? confirm.request : null}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           setPendingRefresh(false);
           setNotice((current) => ({ key: (current?.key ?? 0) + 1, text: message }));
           setRound((value) => value + 1);

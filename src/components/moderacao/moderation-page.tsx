@@ -12,6 +12,7 @@ import { LoadError, LoadingRow, SectionCard } from "@/components/painel/section-
 import { FanAvatar } from "@/components/painel/fan-avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { useConfirmRequest } from "@/components/ui/use-edit-request";
 import { LoadMore } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
@@ -76,7 +77,6 @@ function ModerationContent({ member }: { member: StaffMember }) {
   const [now, setNow] = useState(() => Date.now());
   const [removed, setRemoved] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ key: number; tone: "success" | "error" | "info"; text: string } | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [afterConfirm, setAfterConfirm] = useState<(() => void) | null>(null);
 
   const seesArtists = canSeeSection(member, "artists");
@@ -126,8 +126,12 @@ function ModerationContent({ member }: { member: StaffMember }) {
     setRound((value) => value + 1);
   }
 
+  // A confirmação fecha de vez quando a permissão de editar cai; a resposta
+  // que chega com ela fora da tela lê a lista de novo.
+  const confirm = useConfirmRequest(canEdit, refresh);
+
   function ask(request: ConfirmRequest, after: () => void) {
-    setConfirm({ ...request, onUncertain: refresh });
+    confirm.open({ ...request, onUncertain: refresh });
     setAfterConfirm(() => after);
   }
 
@@ -218,10 +222,11 @@ function ModerationContent({ member }: { member: StaffMember }) {
       />
 
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           afterConfirm?.();
           setAfterConfirm(null);
           show("success", message, { queue: "titulo-fila", profiles: "titulo-perfis", resolved: "titulo-resolvidos", hidden: "titulo-ocultos", suspended: "titulo-suspensos" }[tab]);

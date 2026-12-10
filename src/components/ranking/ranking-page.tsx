@@ -11,6 +11,7 @@ import { SectionGate } from "@/components/painel/section-gate";
 import { LoadError, LoadingRow, SectionCard } from "@/components/painel/section-card";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { useMountedRef } from "@/components/ui/use-mounted-ref";
 import { DataTable, LoadMore, type Column } from "@/components/ui/data-table";
 import { Detail, DetailList, Missing } from "@/components/ui/detail-list";
 import { Dialog } from "@/components/ui/dialog";
@@ -19,6 +20,7 @@ import { FilterSelect } from "@/components/ui/filter-bar";
 import { Notice } from "@/components/ui/notice";
 import { RefreshButton } from "@/components/ui/refresh-button";
 import { StatusChip, type StatusStyle } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { artistNameOf, getArtistNames, type ArtistName } from "@/lib/artist-names-data";
@@ -59,10 +61,7 @@ function RankingContent({ member }: { member: StaffMember }) {
   const canEdit = canEditSection(member, "ranking");
   const [now, setNow] = useState(() => Date.now());
   const state = useLoad(getSeasonState);
-  const [dialog, setDialog] = useState<SeasonDialogRequest | null>(null);
-  const [confirm, setConfirm] = useState<(ConfirmRequest & { focusId: string }) | null>(null);
   const [notice, setNotice] = useState<{ key: number; tone: "success" | "error" | "info"; text: string } | null>(null);
-  const [closing, setClosing] = useState<{ seasonId: string; name: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [focusTarget, setFocusTarget] = useState<{ id: string; key: number } | null>(null);
   // Num efeito: roda depois de o diálogo que fechou devolver o foco ao botão, que pode ter sumido com a ação.
@@ -85,10 +84,16 @@ function RankingContent({ member }: { member: StaffMember }) {
     setReloadKey((value) => value + 1);
   }
 
+  // O formulário da temporada, a confirmação e a virada fecham de vez quando a
+  // permissão de editar cai; a resposta que chega com eles fora da tela lê de novo.
+  const dialog = useEditRequest<SeasonDialogRequest>(canEdit);
+  const confirm = useConfirmRequest<ConfirmRequest & { focusId: string }>(canEdit, refresh);
+  const closing = useEditRequest<{ seasonId: string; name: string }>(canEdit);
+
   function askEnd() {
     if (!config?.season) return;
     const season = config.season;
-    setConfirm({
+    confirm.open({
       title: `Encerrar ${season.name} agora?`,
       body: "A temporada termina agora para todos os fãs, e o ranking fecha na virada, em até 11 minutos. Isso não se desfaz.",
       confirmLabel: "Encerrar temporada",
@@ -105,7 +110,7 @@ function RankingContent({ member }: { member: StaffMember }) {
   function askCancelNext() {
     if (!config?.next) return;
     const next = config.next;
-    setConfirm({
+    confirm.open({
       title: `Cancelar ${next.name}?`,
       body: "A próxima temporada sai da agenda. A temporada de agora não muda.",
       confirmLabel: "Cancelar próxima",
@@ -150,7 +155,7 @@ function RankingContent({ member }: { member: StaffMember }) {
           <SectionCard id="titulo-temporada" title="Temporada atual">
             <div className="flex flex-col gap-4 px-5 py-4">
               {!config.season || !phase ? (
-                <EmptyState className="p-0" action={canEdit ? <Button variant="primary" size="sm" onClick={() => setDialog({ target: "current", season: null, version: config.version, idLocked: false })}>Cadastrar temporada</Button> : null}>
+                <EmptyState className="p-0" action={canEdit ? <Button variant="primary" size="sm" onClick={() => dialog.open({ target: "current", season: null, version: config.version, idLocked: false })}>Cadastrar temporada</Button> : null}>
                   Nenhuma temporada cadastrada.
                 </EmptyState>
               ) : (
@@ -178,7 +183,7 @@ function RankingContent({ member }: { member: StaffMember }) {
                   ) : null}
                   {canEdit ? (
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => setDialog({ target: "current", season: config.season, version: config.version, idLocked: phase !== "scheduled" })}>
+                      <Button size="sm" variant="secondary" onClick={() => dialog.open({ target: "current", season: config.season, version: config.version, idLocked: phase !== "scheduled" })}>
                         Editar
                       </Button>
                       {phase === "active" ? (
@@ -187,7 +192,7 @@ function RankingContent({ member }: { member: StaffMember }) {
                         </Button>
                       ) : null}
                       {canRunClose(phase, config.season, now) ? (
-                        <Button size="sm" variant="primary" onClick={() => setClosing({ seasonId: config.season!.id, name: config.season!.name })}>
+                        <Button size="sm" variant="primary" onClick={() => closing.open({ seasonId: config.season!.id, name: config.season!.name })}>
                           Rodar a virada agora
                         </Button>
                       ) : null}
@@ -213,7 +218,7 @@ function RankingContent({ member }: { member: StaffMember }) {
                   </DetailList>
                   {canEdit ? (
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => setDialog({ target: "next", season: config.next, version: config.version, idLocked: false })}>
+                      <Button size="sm" variant="secondary" onClick={() => dialog.open({ target: "next", season: config.next, version: config.version, idLocked: false })}>
                         Editar próxima
                       </Button>
                       <Button size="sm" variant="danger" onClick={askCancelNext}>
@@ -227,7 +232,7 @@ function RankingContent({ member }: { member: StaffMember }) {
                   className="p-0"
                   action={
                     canEdit && config.season ? (
-                      <Button size="sm" variant="primary" onClick={() => setDialog({ target: "next", season: null, version: config.version, idLocked: false })}>
+                      <Button size="sm" variant="primary" onClick={() => dialog.open({ target: "next", season: null, version: config.version, idLocked: false })}>
                         Agendar próxima
                       </Button>
                     ) : null
@@ -246,49 +251,60 @@ function RankingContent({ member }: { member: StaffMember }) {
       <PastSeasons key={`passadas-${reloadKey}`} member={member} now={now} />
 
       <SeasonDialog
-        request={canEdit ? dialog : null}
-        onClose={() => setDialog(null)}
+        request={dialog.request}
+        onClose={dialog.close}
         onSaved={(message) => {
-          show("success", message, dialog?.target === "next" ? "titulo-proxima" : "titulo-temporada");
-          setDialog(null);
+          show("success", message, dialog.request?.target === "next" ? "titulo-proxima" : "titulo-temporada");
+          dialog.close();
           refresh();
         }}
       />
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          show("success", message, confirm?.focusId);
-          setConfirm(null);
+          show("success", message, confirm.request?.focusId);
+          confirm.close();
           refresh();
         }}
       />
       <CloseSeasonDialog
-        target={canEdit ? closing : null}
-        onClose={() => setClosing(null)}
+        key={`fechar-temporada-${closing.key}`}
+        target={closing.request}
+        onClose={closing.close}
         onDone={(message) => {
-          setClosing(null);
+          closing.close();
           show("success", message, "titulo-temporada");
           refresh();
         }}
+        onOrphan={refresh}
       />
     </>
   );
 }
 
-/** "Rodar a virada agora": chama o `closeSeasonNow` de novo enquanto ele responder `running`. */
+/**
+ * "Rodar a virada agora": chama o `closeSeasonNow` de novo enquanto ele
+ * responder `running`. A tela dá uma `key` por pedido: cada abertura começa
+ * sem o erro da anterior, e a perda da permissão no meio para as chamadas.
+ */
 function CloseSeasonDialog({
   target,
   onClose,
   onDone,
+  onOrphan,
 }: {
   target: { seasonId: string; name: string } | null;
   onClose: () => void;
   onDone: (message: string) => void;
+  /** O diálogo saiu da tela no meio da virada (a permissão de editar caiu): a tela lê de novo. */
+  onOrphan: () => void;
 }) {
   const [running, setRunning] = useState(false);
   const [page, setPage] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const mounted = useMountedRef();
 
   async function run() {
     if (!target || running) return;
@@ -297,6 +313,10 @@ function CloseSeasonDialog({
     try {
       for (;;) {
         const result = await closeSeasonNow(target.seasonId);
+        if (!mounted.current) {
+          onOrphan();
+          return;
+        }
         setPage(result.pages);
         if (result.status === "closed") break;
       }
@@ -304,6 +324,10 @@ function CloseSeasonDialog({
       setPage(0);
       onDone("Temporada fechada.");
     } catch (failure) {
+      if (!mounted.current) {
+        onOrphan();
+        return;
+      }
       setError(actionErrorMessage(failure));
       setRunning(false);
     }

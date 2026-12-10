@@ -13,7 +13,7 @@ import { LoadError, LoadingRow, SectionCard } from "@/components/painel/section-
 import { ActionsMenu, type MenuAction } from "@/components/ui/actions-menu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, LoadMore, type Column } from "@/components/ui/data-table";
 import { Detail, DetailList, Missing } from "@/components/ui/detail-list";
 import { Dialog } from "@/components/ui/dialog";
@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar, FilterSelect } from "@/components/ui/filter-bar";
 import { Notice } from "@/components/ui/notice";
 import { StatusChip, type StatusStyle } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { artistNameOf, getArtistNames, type ArtistName } from "@/lib/artist-names-data";
@@ -103,9 +104,7 @@ function AgendaContent({ member }: { member: StaffMember }) {
   const [round, setRound] = useState(0);
   const [now] = useState(() => Date.now());
   const [open, setOpen] = useState<string[]>([]);
-  const [dialog, setDialog] = useState<EventDialogRequest | null>(null);
   const [viewing, setViewing] = useState<AgendaEvent | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [notice, setNotice] = useState<{ key: number; text: string } | null>(null);
   const [rowNotice, setRowNotice] = useState<{ id: string; node: React.ReactNode; key: number } | null>(null);
 
@@ -129,6 +128,12 @@ function AgendaContent({ member }: { member: StaffMember }) {
   const events = list.state.status === "ready" ? list.state.data : [];
   const date = new Date(now);
 
+  const reread = () => setRound((value) => value + 1);
+  // O formulário do show e a confirmação fecham de vez quando a permissão de
+  // editar cai; a resposta que chega com eles fora da tela lê a lista de novo.
+  const dialog = useEditRequest<EventDialogRequest>(canEdit);
+  const confirm = useConfirmRequest(canEdit, reread);
+
   function changed(message: string) {
     setNotice((current) => ({ key: (current?.key ?? 0) + 1, text: message }));
     setRound((value) => value + 1);
@@ -145,7 +150,7 @@ function AgendaContent({ member }: { member: StaffMember }) {
     } catch {
       posts = null;
     }
-    setConfirm({
+    confirm.open({
       title: `Tirar ${event.title} do ar?`,
       body: `O show some da agenda do app. As presenças ficam guardadas. ${posts === null ? "Os posts de show perdem a linha do show." : unpublishWarning(posts)}`,
       confirmLabel: "Tirar do ar",
@@ -154,12 +159,12 @@ function AgendaContent({ member }: { member: StaffMember }) {
       tone: "danger",
       action: () => setEventStatus(event.id, "unpublished"),
       successMessage: `Show ${event.title} fora do ar.`,
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
   function askPublish(event: AgendaEvent) {
-    setConfirm({
+    confirm.open({
       title: `Publicar ${event.title}?`,
       body: "O show entra na agenda do app.",
       confirmLabel: "Publicar",
@@ -168,7 +173,7 @@ function AgendaContent({ member }: { member: StaffMember }) {
       tone: "default",
       action: () => setEventStatus(event.id, "published"),
       successMessage: `Show ${event.title} no ar.`,
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
@@ -178,7 +183,7 @@ function AgendaContent({ member }: { member: StaffMember }) {
       showRow(event.id, blocked);
       return;
     }
-    setConfirm({
+    confirm.open({
       title: `Apagar ${event.title}?`,
       body: "O rascunho e a foto saem de vez. Isso não se desfaz.",
       confirmLabel: "Apagar",
@@ -211,12 +216,12 @@ function AgendaContent({ member }: { member: StaffMember }) {
           throw failure;
         }),
       successMessage: `Show ${event.title} apagado.`,
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
   function actionsOf(event: AgendaEvent): MenuAction[] {
-    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => setDialog({ event, artistId: central }) }];
+    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => dialog.open({ event, artistId: central }) }];
     if (event.status === "published") items.push({ label: "Tirar do ar", icon: EyeOff, onSelect: () => void askUnpublish(event), tone: "danger" });
     else items.push({ label: "Publicar", icon: Send, onSelect: () => askPublish(event) });
     items.push({ label: "Apagar", icon: Trash2, onSelect: () => askDelete(event), tone: "danger" });
@@ -291,7 +296,7 @@ function AgendaContent({ member }: { member: StaffMember }) {
         <div className="flex flex-col gap-4 border-b border-line px-5 py-4">
           {canEdit ? (
             <div>
-              <Button size="sm" variant="primary" onClick={() => setDialog({ event: null, artistId: central })}>
+              <Button size="sm" variant="primary" onClick={() => dialog.open({ event: null, artistId: central })}>
                 <Plus aria-hidden="true" className="size-4" />
                 Novo show
               </Button>
@@ -366,19 +371,21 @@ function AgendaContent({ member }: { member: StaffMember }) {
       </SectionCard>
 
       <EventDialog
-        request={canEdit ? dialog : null}
+        request={dialog.request}
         artists={artistOptions}
-        onClose={() => setDialog(null)}
+        onClose={dialog.close}
         onSaved={(message) => {
-          setDialog(null);
+          dialog.close();
           changed(message);
         }}
+        onOrphan={reread}
       />
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           changed(message);
         }}
       />

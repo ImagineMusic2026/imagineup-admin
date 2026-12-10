@@ -55,13 +55,16 @@ export function EventDialog({
   artists,
   onClose,
   onSaved,
+  onOrphan,
 }: {
   request: EventDialogRequest | null;
   artists: ArtistName[];
   onClose: () => void;
   onSaved: (message: string) => void;
+  /** O formulário saiu da tela no meio dos passos (a permissão de editar caiu): a tela lê de novo. */
+  onOrphan?: () => void;
 }) {
-  return request ? <EventDialogBody key={request.event?.id ?? "novo"} request={request} artists={artists} onClose={onClose} onSaved={onSaved} /> : null;
+  return request ? <EventDialogBody key={request.event?.id ?? "novo"} request={request} artists={artists} onClose={onClose} onSaved={onSaved} onOrphan={onOrphan} /> : null;
 }
 
 function draftOf(id: string, input: EventInput): AgendaEvent {
@@ -73,11 +76,13 @@ function EventDialogBody({
   artists,
   onClose,
   onSaved,
+  onOrphan,
 }: {
   request: EventDialogRequest;
   artists: ArtistName[];
   onClose: () => void;
   onSaved: (message: string) => void;
+  onOrphan?: () => void;
 }) {
   const mounted = useMountedRef();
   const editing = Boolean(request.event);
@@ -156,8 +161,15 @@ function EventDialogBody({
     setMessage(null);
     let wroteNow = false;
     const createdHere = !editing;
+    // O formulário saiu da tela no meio dos passos (a permissão de editar
+    // caiu): os passos seguintes não vão ao servidor, e a tela lê de novo.
+    const gone = () => {
+      if (mounted.current) return false;
+      onOrphan?.();
+      return true;
+    };
     const fail = (text: string) => {
-      if (!mounted.current) return;
+      if (gone()) return;
       setMessage(text);
       setStep(null);
       if (wroteNow) setWrote(true);
@@ -173,6 +185,7 @@ function EventDialogBody({
       }
       server.current.event = draftOf(eventId, input);
       wroteNow = true;
+      if (gone()) return;
     }
     const base = server.current.event!;
 
@@ -188,6 +201,7 @@ function EventDialogBody({
           return;
         }
         server.current.uploaded = { source: photo.processed, path };
+        if (gone()) return;
       }
       photoChange = { photoPath: path };
     } else if (photo.kind === "none" && base.photo) {
@@ -206,6 +220,7 @@ function EventDialogBody({
       wroteNow = true;
       server.current.event = { ...base, ...changes, photo: photoChange === undefined ? base.photo : photoChange ? { url: "", path: photoChange.photoPath } : null };
       if (photo.kind === "new") server.current.saved = photo.processed;
+      if (gone()) return;
     }
 
     if (intent === "publish") {
@@ -219,7 +234,7 @@ function EventDialogBody({
       wroteNow = true;
     }
 
-    if (!mounted.current) return;
+    if (gone()) return;
     setStep(null);
     if (createdHere) onSaved(intent === "publish" ? `Show ${input.title} criado e publicado.` : `Show ${input.title} criado como rascunho.`);
     else if (intent === "publish") onSaved(`Show ${input.title} publicado.`);

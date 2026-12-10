@@ -13,7 +13,7 @@ import { SectionGate } from "@/components/painel/section-gate";
 import { LoadError, LoadingRow, SectionCard } from "@/components/painel/section-card";
 import { ActionsMenu, type MenuAction } from "@/components/ui/actions-menu";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, LoadMore, type Column } from "@/components/ui/data-table";
 import { Detail, DetailList, Missing } from "@/components/ui/detail-list";
 import { Dialog } from "@/components/ui/dialog";
@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar, FilterSelect } from "@/components/ui/filter-bar";
 import { Notice } from "@/components/ui/notice";
 import { StatusChip, type StatusStyle } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { artistNameOf, getArtistNames } from "@/lib/artist-names-data";
@@ -71,10 +72,8 @@ function MuralContent({ member }: { member: StaffMember }) {
   const [status, setStatus] = useState<PostStatus | "">("");
   const [round, setRound] = useState(0);
   const [now] = useState(() => Date.now());
-  const [dialog, setDialog] = useState<PostDialogRequest | null>(null);
   const [comments, setComments] = useState<Post | null>(null);
   const [viewing, setViewing] = useState<Post | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [notice, setNotice] = useState<{ key: number; tone: "success" | "error" | "info"; text: string } | null>(null);
   const [rowNotice, setRowNotice] = useState<{ id: string; text: string; key: number } | null>(null);
 
@@ -101,13 +100,19 @@ function MuralContent({ member }: { member: StaffMember }) {
   const eventMap = events.state.status === "ready" ? events.state.data : null;
   const date = new Date(now);
 
+  const reread = () => setRound((value) => value + 1);
+  // O formulário do post e a confirmação fecham de vez quando a permissão de
+  // editar cai; a resposta que chega com eles fora da tela lê a lista de novo.
+  const dialog = useEditRequest<PostDialogRequest>(canEdit);
+  const confirm = useConfirmRequest(canEdit, reread);
+
   function changed(message: string) {
     setNotice((current) => ({ key: (current?.key ?? 0) + 1, tone: "success", text: message }));
     setRound((value) => value + 1);
   }
 
   function askStatus(post: Post, next: "published" | "unpublished") {
-    setConfirm({
+    confirm.open({
       title: next === "published" ? "Publicar o post?" : "Tirar o post do ar?",
       body: next === "published" ? "O post entra no mural da central no app." : "O post some do app na hora. Curtidas e comentários ficam guardados.",
       confirmLabel: next === "published" ? "Publicar" : "Tirar do ar",
@@ -116,7 +121,7 @@ function MuralContent({ member }: { member: StaffMember }) {
       tone: next === "published" ? "default" : "danger",
       action: () => setPostStatus(post.id, next),
       successMessage: next === "published" ? "Post publicado." : "Post fora do ar.",
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
@@ -126,7 +131,7 @@ function MuralContent({ member }: { member: StaffMember }) {
       setRowNotice((current) => ({ id: post.id, text: blocked, key: (current?.key ?? 0) + 1 }));
       return;
     }
-    setConfirm({
+    confirm.open({
       title: "Apagar o rascunho?",
       body: "O post e a mídia saem de vez. Isso não se desfaz.",
       confirmLabel: "Apagar",
@@ -135,13 +140,13 @@ function MuralContent({ member }: { member: StaffMember }) {
       tone: "danger",
       action: () => deletePost(post.id),
       successMessage: "Rascunho apagado.",
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
   function actionsOf(post: Post): MenuAction[] {
     const items: MenuAction[] = [
-      { label: "Editar", icon: Pencil, onSelect: () => setDialog({ post, artistId: post.artistId }) },
+      { label: "Editar", icon: Pencil, onSelect: () => dialog.open({ post, artistId: post.artistId }) },
       { label: "Comentários", icon: MessagesSquare, onSelect: () => setComments(post) },
     ];
     if (post.status !== "published") items.push({ label: "Publicar", icon: Send, onSelect: () => askStatus(post, "published") });
@@ -226,7 +231,7 @@ function MuralContent({ member }: { member: StaffMember }) {
         <div className="flex flex-col gap-4 border-b border-line px-5 py-4">
           {canEdit ? (
             <div>
-              <Button size="sm" variant="primary" onClick={() => setDialog({ post: null, artistId: central })}>
+              <Button size="sm" variant="primary" onClick={() => dialog.open({ post: null, artistId: central })}>
                 <Plus aria-hidden="true" className="size-4" />
                 Novo post
               </Button>
@@ -282,22 +287,24 @@ function MuralContent({ member }: { member: StaffMember }) {
       </SectionCard>
 
       <PostDialog
-        request={canEdit ? dialog : null}
+        request={dialog.request}
         artists={artistOptions}
         events={eventMap}
         now={now}
-        onClose={() => setDialog(null)}
+        onClose={dialog.close}
         onSaved={(message) => {
-          setDialog(null);
+          dialog.close();
           changed(message);
         }}
+        onOrphan={reread}
       />
       <PostCommentsDialog post={comments} canModerate={canModerate} seesModeration={seesModeration} onClose={() => setComments(null)} />
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           changed(message);
         }}
       />
