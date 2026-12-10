@@ -194,6 +194,11 @@ function ArtistsCompare({ period, now }: { period: PeriodDays; now: number }) {
   const seesArtists = canSeeSection(member, "artists");
   const namesLoad = useLoad(useCallback(() => getArtistNames(seesArtists), [seesArtists]));
   const names = namesLoad.state.status === "ready" ? namesLoad.state.data : NO_NAMES;
+  // A seleção padrão sai das centrais com nome: na primeira leitura ela espera
+  // os nomes chegarem (ou falharem), para não mudar debaixo da pessoa quando
+  // eles chegam. Depois, ganhar ou perder a seção Artistas só relê os nomes.
+  const [namesSettled, setNamesSettled] = useState(false);
+  if (!namesSettled && namesLoad.state.status !== "loading") setNamesSettled(true);
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [metric, setMetric] = useState<ArtistMetric>("joined");
   const nowDate = new Date(now);
@@ -205,11 +210,11 @@ function ArtistsCompare({ period, now }: { period: PeriodDays; now: number }) {
       </SectionCard>
     );
   }
-  const data = state.status === "ready" ? state.data : null;
+  const data = state.status === "ready" && namesSettled ? state.data : null;
   const toolbar = (
     <StatsToolbar
       now={now}
-      read={data?.read ?? null}
+      read={state.status === "ready" ? state.data.read : null}
       reload={() => {
         reload();
         namesLoad.reload();

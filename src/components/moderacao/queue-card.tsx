@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FanAvatar } from "@/components/painel/fan-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -57,11 +57,25 @@ export function QueueCard({
   /** As ações do item, com o comentário lido (`null` quando ele não existe mais). */
   actions?: (comment: CommentInfo | null) => React.ReactNode;
 }) {
+  // A tela troca o leitor a cada releitura (um cache novo) e a chave muda
+  // depois de uma ação: os dois leem o comentário de novo com o de antes na
+  // tela, como o "Atualizar", sem piscar "Carregando...". Por isso a função de
+  // leitura só muda com o item, e pega o leitor de agora pela ref (atualizada
+  // antes do efeito da leitura, que vem depois dela).
+  const latestReader = useRef(reader);
+  useEffect(() => {
+    latestReader.current = reader;
+  }, [reader]);
+  const [seen, setSeen] = useState({ reader, refreshKey, round: 0 });
+  if (seen.reader !== reader || seen.refreshKey !== refreshKey) {
+    setSeen({ reader, refreshKey, round: seen.round + 1 });
+  }
   const content = useLoad(
     useCallback(() => {
-      void refreshKey;
-      return Promise.all([reader.comment(item.postId, item.commentId), reader.post(item.postId)]);
-    }, [reader, item.postId, item.commentId, refreshKey]),
+      const current = latestReader.current;
+      return Promise.all([current.comment(item.postId, item.commentId), current.post(item.postId)]);
+    }, [item.postId, item.commentId]),
+    seen.round,
   );
   const [comment, post] = content.state.status === "ready" ? content.state.data : [null, null];
   const loading = content.state.status === "loading";

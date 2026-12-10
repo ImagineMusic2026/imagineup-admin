@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 
 import { cx } from "@/components/ui/cx";
+import { fallbackFocusTarget } from "@/components/ui/use-focus-rescue";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -12,11 +13,6 @@ function focusablesIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (element) => element.getClientRects().length > 0 && !element.closest("[inert]"),
   );
-}
-
-/** Para onde o foco volta se o botão que abriu o diálogo sumiu (ex.: linha removida). */
-function fallbackFocusTarget(): HTMLElement | null {
-  return document.getElementById("titulo-da-pagina") ?? document.querySelector<HTMLElement>("main");
 }
 
 /**
