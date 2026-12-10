@@ -16,7 +16,7 @@ function snapshotOf(docs) {
 }
 
 mock.module("firebase/firestore", {
-  namedExports: {
+  exports: {
     collection: (instance, path) => ({ instance, path }),
     doc: (instance, collectionPath, id) => ({ instance, path: `${collectionPath}/${id}` }),
     onSnapshot: (ref, next, error) => {
@@ -47,7 +47,7 @@ mock.module("firebase/firestore", {
 });
 
 mock.module("@/lib/firebase", {
-  namedExports: { db: () => fakeDb },
+  exports: { db: () => fakeDb },
 });
 
 const { artistHasContent, getArtistPrivate, subscribeToArtists } = await import("@/lib/artist-data");

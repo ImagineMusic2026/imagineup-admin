@@ -1,7 +1,7 @@
 // Dublê do `firebase/firestore` para os testes das leituras (`src/lib/*-data.ts`).
 //
 // Tem tudo que a fundação e as telas importam do Firestore (o `mock.module`
-// com `namedExports` quebra o import do lib testado quando falta um nome):
+// com `exports` quebra o import do lib testado quando falta um nome):
 // collection, collectionGroup, doc, query, where, orderBy, limit, startAfter,
 // startAt, endAt, documentId, getDocsFromServer, getDoc, getDocFromServer,
 // getCountFromServer e Timestamp. Com `setOffline(true)`, as leituras do
@@ -298,7 +298,7 @@ export function createFirestoreFake() {
  */
 export function installFirestoreFake() {
   const fake = createFirestoreFake();
-  mock.module("firebase/firestore", { namedExports: fake.api });
-  mock.module("@/lib/firebase", { namedExports: { db: () => fake.db, functions: () => ({ name: "functions-de-teste" }), storage: () => ({}) } });
+  mock.module("firebase/firestore", { exports: fake.api });
+  mock.module("@/lib/firebase", { exports: { db: () => fake.db, functions: () => ({ name: "functions-de-teste" }), storage: () => ({}) } });
   return fake;
 }
