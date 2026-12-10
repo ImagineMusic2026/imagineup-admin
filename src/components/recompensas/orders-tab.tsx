@@ -9,7 +9,7 @@ import { CopyCode, Points, PrizeBadge, REDEMPTION_STYLES, When } from "@/compone
 import { LoadError, LoadingRow, SectionCard } from "@/components/painel/section-card";
 import { ActionsMenu, type MenuAction } from "@/components/ui/actions-menu";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, LoadMore, type Column } from "@/components/ui/data-table";
 import { Missing } from "@/components/ui/detail-list";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -17,6 +17,7 @@ import { FilterBar, FilterChips, FilterSelect } from "@/components/ui/filter-bar
 import { Notice } from "@/components/ui/notice";
 import { SearchField } from "@/components/ui/search-field";
 import { StatusChip } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { errorMessage } from "@/lib/errors";
@@ -97,9 +98,13 @@ export function OrdersTab({
   const [round, setRound] = useState(0);
   const [search, setSearch] = useState<{ code: string; state: "loading" | "found" | "missing" | "invalid" | "error"; item: Redemption | null; message?: string } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [refusing, setRefusing] = useState<Redemption | null>(null);
-  const [contacts, setContacts] = useState<{ codes: string[]; prizeCodes: string[]; state: ContactsState } | null>(null);
+  const reread = () => setRound((value) => value + 1);
+  // A confirmação, a recusa e os contatos fecham de vez quando a permissão de
+  // editar cai: os contatos saem da memória com o diálogo, e a resposta que
+  // chega com a confirmação fora da tela lê a lista de novo.
+  const confirm = useConfirmRequest(canEdit, reread);
+  const refusing = useEditRequest<Redemption>(canEdit);
+  const contacts = useEditRequest<{ codes: string[]; prizeCodes: string[]; state: ContactsState }>(canEdit);
   // Os pedidos de prêmio escolhidos, para o "Ver contatos" mostrar o Instagram e a mensagem do prêmio.
   const [prizeSelected, setPrizeSelected] = useState<string[]>([]);
   const linked = canSeeSection(member, "fans");
@@ -151,7 +156,7 @@ export function OrdersTab({
   }
 
   function askApprove(item: Redemption) {
-    setConfirm({
+    confirm.open({
       title: `Aprovar ${item.code}?`,
       body: "O fã vê Aprovado no app.",
       confirmLabel: "Aprovar",
@@ -160,12 +165,12 @@ export function OrdersTab({
       tone: "default",
       action: () => setRedemptionStatus({ redemptionId: item.code, status: "approved" }),
       successMessage: `Pedido ${item.code} aprovado.`,
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
   function askDeliver(item: Redemption) {
-    setConfirm({
+    confirm.open({
       title: `Marcar ${item.code} como entregue?`,
       body: "Isso não se desfaz.",
       confirmLabel: "Marcar entregue",
@@ -174,7 +179,7 @@ export function OrdersTab({
       tone: "default",
       action: () => setRedemptionStatus({ redemptionId: item.code, status: "delivered" }),
       successMessage: `Pedido ${item.code} entregue.`,
-      onUncertain: () => setRound((value) => value + 1),
+      onUncertain: reread,
     });
   }
 
@@ -184,7 +189,7 @@ export function OrdersTab({
         ? { label: "Aprovar", icon: CheckCheck, onSelect: () => askApprove(item) }
         : action === "deliver"
           ? { label: "Marcar entregue", icon: PackageCheck, onSelect: () => askDeliver(item) }
-          : { label: "Recusar", icon: Ban, onSelect: () => setRefusing(item), tone: "danger" as const },
+          : { label: "Recusar", icon: Ban, onSelect: () => refusing.open(item), tone: "danger" as const },
     );
   }
 
@@ -202,10 +207,11 @@ export function OrdersTab({
   function openContacts() {
     const codes = [...selected];
     const prizeCodes = prizeSelected.filter((code) => codes.includes(code));
-    setContacts({ codes, prizeCodes, state: { status: "loading" } });
+    contacts.open({ codes, prizeCodes, state: { status: "loading" } });
+    // A resposta só entra no diálogo aberto para estes pedidos: fechado (ou com a permissão caída), ela é jogada fora.
     getRedemptionContacts(codes).then(
-      (result) => setContacts((current) => (current && current.codes === codes ? { codes, prizeCodes, state: { status: "ready", contacts: result.contacts } } : current)),
-      (failure: unknown) => setContacts((current) => (current && current.codes === codes ? { codes, prizeCodes, state: { status: "error", message: errorMessage(failure) } } : current)),
+      (result) => contacts.update((current) => (current.codes === codes ? { codes, prizeCodes, state: { status: "ready", contacts: result.contacts } } : current)),
+      (failure: unknown) => contacts.update((current) => (current.codes === codes ? { codes, prizeCodes, state: { status: "error", message: errorMessage(failure) } } : current)),
     );
   }
 
@@ -390,23 +396,24 @@ export function OrdersTab({
       </SectionCard>
 
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           changed(message);
         }}
       />
       <RefuseDialog
-        redemption={canEdit ? refusing : null}
-        onClose={() => setRefusing(null)}
+        redemption={refusing.request}
+        onClose={refusing.close}
         onDone={(message) => {
-          setRefusing(null);
+          refusing.close();
           changed(message);
         }}
-        onUncertain={() => setRound((value) => value + 1)}
+        onUncertain={reread}
       />
-      <ContactsDialog request={canEdit ? contacts : null} onClose={() => setContacts(null)} />
+      <ContactsDialog key={`contatos-${contacts.key}`} request={contacts.request} onClose={contacts.close} />
       <p className="sr-only" aria-live="polite">
         {selected.length > 0 ? countLabel(selected.length, "pedido escolhido", "pedidos escolhidos") : ""}
       </p>

@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { BatchProgress } from "@/components/ui/batch-progress";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { useMountedRef } from "@/components/ui/use-mounted-ref";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Detail, DetailList, Missing } from "@/components/ui/detail-list";
 import { Dialog } from "@/components/ui/dialog";
@@ -20,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar, FilterSelect } from "@/components/ui/filter-bar";
 import { PeriodPicker, DEFAULT_PERIOD, type PeriodDays } from "@/components/ui/period-picker";
 import { StatusChip, type StatusStyle } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { artistNameOf, getArtistNames, type ArtistName } from "@/lib/artist-names-data";
 import { applyOrder, moveId, positionAnnouncement } from "@/lib/artists";
@@ -156,11 +158,14 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
   const catalog = configs.missions;
   const [filters, setFilters] = useState<MissionFilters>(EMPTY_MISSION_FILTERS);
   const [days, setDays] = useState<PeriodDays>(DEFAULT_PERIOD);
-  const [dialog, setDialog] = useState<MissionDialogRequest | null>(null);
   const [viewing, setViewing] = useState<Mission | null>(null);
-  const [goalDialog, setGoalDialog] = useState<GoalDialogRequest | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [batchOpen, setBatchOpen] = useState(false);
+  // Os formulários, a confirmação e o "Arquivar encerradas" fecham de vez
+  // quando a permissão de editar cai; a resposta que chega com a confirmação
+  // fora da tela lê de novo.
+  const dialog = useEditRequest<MissionDialogRequest>(canEdit);
+  const goalDialog = useEditRequest<GoalDialogRequest>(canEdit);
+  const confirm = useConfirmRequest(canEdit, onReload);
+  const batch = useEditRequest<true>(canEdit);
   const [order, setOrder] = useState<{ ids: string[]; version: number } | null>(null);
   const [moving, setMoving] = useState(false);
   const [announcement, setAnnouncement] = useState<{ key: number; text: string } | null>(null);
@@ -220,7 +225,7 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
   }
 
   function ask(request: Omit<ConfirmRequest, "onUncertain">) {
-    setConfirm({ ...request, onUncertain: onReload });
+    confirm.open({ ...request, onUncertain: onReload });
   }
 
   function askPublish(mission: Mission) {
@@ -322,7 +327,7 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
 
   function actionsOf(mission: Mission): MenuAction[] {
     const state = missionState(mission, now);
-    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => setDialog({ mission, version, catalogIds: catalog.missions.map((item) => item.id) }) }];
+    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => dialog.open({ mission, version, catalogIds: catalog.missions.map((item) => item.id) }) }];
     if (state === "draft") items.push({ label: "Publicar", icon: Send, onSelect: () => askPublish(mission) });
     if (state === "active") items.push({ label: "Encerrar agora", icon: Square, onSelect: () => askEnd(mission), tone: "danger" });
     items.push({ label: "Arquivar", icon: Archive, onSelect: () => askArchive(mission), tone: "danger" });
@@ -413,7 +418,7 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
           )}
           {canEdit && season ? (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant={goal ? "secondary" : "primary"} onClick={() => setGoalDialog({ goal: goal && goal.seasonId === season.id ? goal : null, version, seasonName: season.name })}>
+              <Button size="sm" variant={goal ? "secondary" : "primary"} onClick={() => goalDialog.open({ goal: goal && goal.seasonId === season.id ? goal : null, version, seasonName: season.name })}>
                 {goal && goal.seasonId === season.id ? "Editar meta" : "Criar meta"}
               </Button>
               {goal ? (
@@ -430,12 +435,12 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
         <div className="flex flex-col gap-4 border-b border-line px-5 py-4">
           {canEdit ? (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" onClick={() => setDialog({ mission: null, version, catalogIds: catalog.missions.map((item) => item.id) })}>
+              <Button size="sm" variant="primary" onClick={() => dialog.open({ mission: null, version, catalogIds: catalog.missions.map((item) => item.id) })}>
                 <Plus aria-hidden="true" className="size-4" />
                 Nova missão
               </Button>
               {ended.length > 0 ? (
-                <Button size="sm" variant="secondary" onClick={() => setBatchOpen(true)}>
+                <Button size="sm" variant="secondary" onClick={() => batch.open(true)}>
                   <Archive aria-hidden="true" className="size-4" />
                   Arquivar encerradas ({ended.length})
                 </Button>
@@ -515,7 +520,7 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
                   className="p-0"
                   action={
                     canEdit ? (
-                      <Button size="sm" variant="primary" onClick={() => setDialog({ mission: null, version, catalogIds: [] })}>
+                      <Button size="sm" variant="primary" onClick={() => dialog.open({ mission: null, version, catalogIds: [] })}>
                         Nova missão
                       </Button>
                     ) : null
@@ -532,43 +537,45 @@ export function MissionsTab({ member, canEdit, configs, now, onChanged, onNotice
       </SectionCard>
 
       <MissionDialog
-        request={canEdit ? dialog : null}
+        request={dialog.request}
         uid={member.uid}
         artists={artistOptions}
         targets={targetDocs}
-        onClose={() => setDialog(null)}
+        onClose={dialog.close}
         onSaved={(message) => {
-          setDialog(null);
+          dialog.close();
           onChanged(message);
         }}
       />
       <GoalDialog
-        request={canEdit ? goalDialog : null}
-        onClose={() => setGoalDialog(null)}
+        request={goalDialog.request}
+        onClose={goalDialog.close}
         onSaved={(message) => {
-          setGoalDialog(null);
+          goalDialog.close();
           onChanged(message);
         }}
       />
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           onChanged(message);
         }}
       />
       <MissionView mission={viewing} names={artistNames} targets={targetDocs} now={now} counts={counts} onClose={() => setViewing(null)} />
-      {canEdit ? (
+      {batch.request ? (
         <ArchiveEndedDialog
-          open={batchOpen}
+          key={`arquivar-${batch.key}`}
           missions={ended}
           version={version}
           onClose={(summary) => {
-            setBatchOpen(false);
+            batch.close();
             if (summary) onChanged(`Arquivar encerradas: ${summary}`);
           }}
           onVersion={remember}
+          onOrphan={onReload}
         />
       ) : null}
     </div>
@@ -695,20 +702,26 @@ function MissionView({
   );
 }
 
-/** "Arquivar encerradas": uma por vez, encadeando o `version` de cada resposta, com o botão de parar. */
+/**
+ * "Arquivar encerradas": uma por vez, encadeando o `version` de cada resposta,
+ * com o botão de parar. Aberto só com o pedido da tela: a perda da permissão
+ * tira o diálogo da tela e para o lote antes da próxima chamada.
+ */
 function ArchiveEndedDialog({
-  open,
   missions,
   version,
   onClose,
   onVersion,
+  onOrphan,
 }: {
-  open: boolean;
   missions: Mission[];
   version: number;
   onClose: (summary: string | null) => void;
   onVersion: (result: { version: number }) => void;
+  /** O lote parou porque o diálogo saiu da tela: a tela lê de novo. */
+  onOrphan: () => void;
 }) {
+  const mounted = useMountedRef();
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -736,9 +749,13 @@ function ArchiveEndedDialog({
       {
         onProgress: setProgress,
         stopOn: (error) => isConfigChanged(error) || mayHaveRunOnServer(error),
-        shouldStop: () => stopRequested.current,
+        shouldStop: () => stopRequested.current || !mounted.current,
       },
     );
+    if (!mounted.current) {
+      onOrphan();
+      return;
+    }
     setSummary(result);
     setRunning(false);
     setStopping(false);
@@ -757,7 +774,7 @@ function ArchiveEndedDialog({
   const failure = summary?.failures[0]?.error;
   return (
     <Dialog
-      open={open}
+      open
       onClose={close}
       busy={running}
       size="md"

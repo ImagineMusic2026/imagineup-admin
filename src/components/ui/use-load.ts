@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import type { Loadable } from "@/components/ui/use-live-list";
 import { errorMessage } from "@/lib/errors";
@@ -39,6 +39,31 @@ export function retriesWhenOnline<T>(entry: LoadEntry<T> | null, load: () => Pro
   return entry.value.status === "error" || entry.refreshError !== null;
 }
 
+/** A releitura que a troca da `refreshKey` pede: a chave vista e a função que lê de novo. */
+export interface KeyRefresh<T> {
+  seenKey: unknown;
+  reloadingFor: () => Promise<T>;
+}
+
+/**
+ * Se a `refreshKey` mudou desde a última renderização: a leitura sai de novo
+ * pela função atual, como o "Atualizar", com o dado na tela. A comparação é a
+ * do `Object.is` (um objeto novo a cada renderização leria sem parar).
+ */
+export function refreshForKey<T>(seenKey: unknown, refreshKey: unknown, load: () => Promise<T>): KeyRefresh<T> | null {
+  if (Object.is(seenKey, refreshKey)) return null;
+  return { seenKey: refreshKey, reloadingFor: load };
+}
+
+export interface LoadOptions {
+  /**
+   * O que a volta da conexão faz depois de uma leitura que falhou. Sem ele, lê
+   * de novo na hora. A tela que não pode ler com um diálogo aberto passa a
+   * marcação dela (a releitura sai quando o diálogo fecha).
+   */
+  onOnline?: () => void;
+}
+
 /**
  * Leitura única (nunca `onSnapshot`): lê ao abrir e quando a pessoa pede, com
  * a hora da última leitura. Toda tela nova usa este (decisão 19: nenhuma
@@ -52,14 +77,15 @@ export function retriesWhenOnline<T>(entry: LoadEntry<T> | null, load: () => Pro
  * `refreshKey`: quando muda, lê de novo como o "Atualizar", com o dado na
  * tela (para a tela que relê depois de uma ação sem passar por "Carregando").
  */
-export function useLoad<T>(load: () => Promise<T>, refreshKey?: unknown): LoadResult<T> {
+export function useLoad<T>(load: () => Promise<T>, refreshKey?: unknown, options?: LoadOptions): LoadResult<T> {
   const [entry, setEntry] = useState<LoadEntry<T> | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [reloadingFor, setReloadingFor] = useState<(() => Promise<T>) | null>(null);
   const [seenKey, setSeenKey] = useState(refreshKey);
-  if (!Object.is(seenKey, refreshKey)) {
-    setSeenKey(refreshKey);
-    setReloadingFor(() => load);
+  const keyRefresh = refreshForKey(seenKey, refreshKey, load);
+  if (keyRefresh) {
+    setSeenKey(keyRefresh.seenKey);
+    setReloadingFor(() => keyRefresh.reloadingFor);
     setAttempt((value) => value + 1);
   }
 
@@ -97,11 +123,14 @@ export function useLoad<T>(load: () => Promise<T>, refreshKey?: unknown): LoadRe
   // `member` da equipe e relia toda tela que dependia dele; agora o `member` só
   // muda quando um campo muda.
   const failed = retriesWhenOnline(entry, load, reloadingFor);
+  const onOnline = options?.onOnline;
+  const online = useEffectEvent(() => (onOnline ?? reload)());
   useEffect(() => {
     if (!failed) return;
-    window.addEventListener("online", reload);
-    return () => window.removeEventListener("online", reload);
-  }, [failed, reload]);
+    const retry = () => online();
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failed]);
 
   const current = entry && entry.load === load ? entry : null;
   const reloading = reloadingFor === load;

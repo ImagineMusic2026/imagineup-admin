@@ -54,6 +54,7 @@ export function PostDialog({
   now,
   onClose,
   onSaved,
+  onOrphan,
 }: {
   request: PostDialogRequest | null;
   artists: ArtistName[];
@@ -61,8 +62,12 @@ export function PostDialog({
   now: number;
   onClose: () => void;
   onSaved: (message: string) => void;
+  /** O formulário saiu da tela no meio dos passos (a permissão de editar caiu): a tela lê de novo. */
+  onOrphan?: () => void;
 }) {
-  return request ? <PostDialogBody key={request.post?.id ?? "novo"} request={request} artists={artists} events={events} now={now} onClose={onClose} onSaved={onSaved} /> : null;
+  return request ? (
+    <PostDialogBody key={request.post?.id ?? "novo"} request={request} artists={artists} events={events} now={now} onClose={onClose} onSaved={onSaved} onOrphan={onOrphan} />
+  ) : null;
 }
 
 /** O post como o servidor gravou no `createPost`. */
@@ -89,6 +94,7 @@ function PostDialogBody({
   now,
   onClose,
   onSaved,
+  onOrphan,
 }: {
   request: PostDialogRequest;
   artists: ArtistName[];
@@ -96,6 +102,7 @@ function PostDialogBody({
   now: number;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onOrphan?: () => void;
 }) {
   const mounted = useMountedRef();
   const editing = Boolean(request.post);
@@ -204,8 +211,15 @@ function PostDialogBody({
     setMessage(null);
     let wroteNow = false;
     const createdHere = !editing;
+    // O formulário saiu da tela no meio dos passos (a permissão de editar
+    // caiu): os passos seguintes não vão ao servidor, e a tela lê de novo.
+    const gone = () => {
+      if (mounted.current) return false;
+      onOrphan?.();
+      return true;
+    };
     const fail = (value: string) => {
-      if (!mounted.current) return;
+      if (gone()) return;
       setMessage(value);
       setStep(null);
       setProgress(null);
@@ -223,7 +237,8 @@ function PostDialogBody({
       }
       server.current.post = draftOf(postId, form, text);
       wroteNow = true;
-      if (mounted.current) setLocked(true);
+      if (gone()) return;
+      setLocked(true);
     }
     const base = server.current.post!;
 
@@ -274,6 +289,8 @@ function PostDialogBody({
       }
     }
 
+    if (gone()) return;
+
     // 3. O texto, o show e a mídia numa chamada só.
     const changes: { text?: string; eventId?: string | null } = {};
     if (text !== base.text) changes.text = text;
@@ -300,6 +317,7 @@ function PostDialogBody({
       server.current.post = { ...base, ...changes, text, media: nextMedia };
       if (image.kind === "new") server.current.savedImage = image.processed;
       if (video.kind === "new") server.current.savedVideo = video.file;
+      if (gone()) return;
     }
 
     // 4. Publicar.
@@ -314,7 +332,7 @@ function PostDialogBody({
       wroteNow = true;
     }
 
-    if (!mounted.current) return;
+    if (gone()) return;
     setStep(null);
     setProgress(null);
     if (createdHere) onSaved(intent === "publish" ? "Post criado e publicado." : "Post criado como rascunho.");

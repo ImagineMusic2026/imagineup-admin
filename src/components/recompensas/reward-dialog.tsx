@@ -68,6 +68,7 @@ export function RewardDialog({
   now,
   onClose,
   onSaved,
+  onOrphan,
 }: {
   request: RewardDialogRequest | null;
   /** Os shows já lidos pelo catálogo (o show de agora entra mesmo fora da lista de escolha). */
@@ -76,8 +77,12 @@ export function RewardDialog({
   onClose: () => void;
   /** Algo foi gravado (mesmo com um passo falhando depois): a lista lê de novo. */
   onSaved: (message: string) => void;
+  /** O formulário saiu da tela no meio dos passos (a permissão de editar caiu): a lista lê de novo. */
+  onOrphan?: () => void;
 }) {
-  return request ? <RewardDialogBody key={request.reward?.id ?? "nova"} request={request} events={events} now={now} onClose={onClose} onSaved={onSaved} /> : null;
+  return request ? (
+    <RewardDialogBody key={request.reward?.id ?? "nova"} request={request} events={events} now={now} onClose={onClose} onSaved={onSaved} onOrphan={onOrphan} />
+  ) : null;
 }
 
 /** A recompensa como o servidor gravou no `createReward` (para comparar as mudanças seguintes). */
@@ -91,12 +96,14 @@ function RewardDialogBody({
   now,
   onClose,
   onSaved,
+  onOrphan,
 }: {
   request: RewardDialogRequest;
   events: ReadonlyMap<string, EventInfo | null> | null;
   now: number;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onOrphan?: () => void;
 }) {
   const mounted = useMountedRef();
   const editing = Boolean(request.reward);
@@ -181,8 +188,15 @@ function RewardDialogBody({
     let wrote = false;
     const createdHere = !editing;
     const prefix = createdHere ? "A recompensa foi criada como rascunho, mas" : null;
+    // O formulário saiu da tela no meio dos passos (a permissão de editar
+    // caiu): os passos seguintes não vão ao servidor, e a lista lê de novo.
+    const gone = () => {
+      if (mounted.current) return false;
+      onOrphan?.();
+      return true;
+    };
     const fail = (text: string) => {
-      if (!mounted.current) return;
+      if (gone()) return;
       setMessage(text);
       setStep(null);
       if (wrote) setWroteSomething(true);
@@ -201,6 +215,7 @@ function RewardDialogBody({
       }
       server.current.reward = draftOf(rewardId, input, form.prize);
       wrote = true;
+      if (gone()) return;
     }
 
     // 2. A foto nova, uma vez só (mesmo com novas tentativas).
@@ -217,6 +232,7 @@ function RewardDialogBody({
           return;
         }
         server.current.uploaded = { source: photo.processed, path };
+        if (gone()) return;
       }
       photoChange = { photoPath: path };
     } else if (photo.kind === "none" && server.current.reward?.photo) {
@@ -240,6 +256,7 @@ function RewardDialogBody({
       wrote = true;
       server.current.reward = { ...base, ...changes, photo: photoChange === undefined ? base.photo : photoChange ? { url: "", path: photoChange.photoPath, width: REWARD_PHOTO.width, height: REWARD_PHOTO.height } : null };
       if (photo.kind === "new") server.current.savedSource = photo.processed;
+      if (gone()) return;
     }
 
     // 4. Publicar (ou reabrir).
@@ -261,7 +278,7 @@ function RewardDialogBody({
       wrote = true;
     }
 
-    if (!mounted.current) return;
+    if (gone()) return;
     setStep(null);
     const title = input.title;
     if (createdHere && form.prize) onSaved(`Recompensa ${title} criada só para prêmios de fã-clube.`);

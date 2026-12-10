@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox, Field, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { StatusChip } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad, type Loadable } from "@/components/ui/use-load";
 import { useMountedRef } from "@/components/ui/use-mounted-ref";
 import { positionAnnouncement, moveId } from "@/lib/artists";
@@ -116,10 +117,13 @@ export function CatalogTab({
 }) {
   const list = rewards.status === "ready" ? rewards.data : null;
   const prizeList = prizeRewards.status === "ready" ? prizeRewards.data : null;
-  const [dialog, setDialog] = useState<RewardDialogRequest | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const [stock, setStock] = useState<Reward | null>(null);
-  const [refuseAll, setRefuseAll] = useState<Reward | null>(null);
+  // O formulário, a confirmação, o estoque e o "Recusar pedidos abertos"
+  // fecham de vez quando a permissão de editar cai; a resposta que chega com
+  // eles fora da tela lê o catálogo de novo.
+  const dialog = useEditRequest<RewardDialogRequest>(canEdit);
+  const confirm = useConfirmRequest(canEdit, onReload);
+  const stock = useEditRequest<Reward>(canEdit);
+  const refuseAll = useEditRequest<Reward>(canEdit);
   const [viewing, setViewing] = useState<Reward | null>(null);
   const [rowNotice, setRowNotice] = useState<{ id: string; text: string; key: number } | null>(null);
   /** A ordem nova na tela, só enquanto a lista lida antes dela é a que está aqui (a próxima leitura já vem com ela). */
@@ -135,7 +139,7 @@ export function CatalogTab({
   const movable = shown ? reorderableIds(shown) : [];
 
   function ask(request: ConfirmRequest) {
-    setConfirm({ ...request, onUncertain: onReload });
+    confirm.open({ ...request, onUncertain: onReload });
   }
 
   function askStatus(reward: Reward, status: "published" | "closed") {
@@ -200,18 +204,18 @@ export function CatalogTab({
   }
 
   function actionsOf(reward: Reward): MenuAction[] {
-    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => setDialog({ reward }) }];
+    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => dialog.open({ reward }) }];
     // A de prêmio não vai ao ar nem sai do ar (`reward-is-prize`), e os pedidos dela se recusam um a um, na aba Pedidos.
     if (isPrizeReward(reward)) {
-      items.push({ label: "Estoque", icon: Boxes, onSelect: () => setStock(reward) });
+      items.push({ label: "Estoque", icon: Boxes, onSelect: () => stock.open(reward) });
       items.push({ label: "Apagar", icon: Trash2, onSelect: () => askDelete(reward), tone: "danger" });
       return items;
     }
     if (reward.status === "draft") items.push({ label: "Publicar", icon: Send, onSelect: () => askStatus(reward, "published") });
     if (reward.status === "closed") items.push({ label: "Reabrir", icon: RotateCcw, onSelect: () => askStatus(reward, "published") });
     if (reward.status === "published") items.push({ label: "Encerrar", icon: Square, onSelect: () => askStatus(reward, "closed"), tone: "danger" });
-    items.push({ label: "Estoque", icon: Boxes, onSelect: () => setStock(reward) });
-    if (reward.publishedAt) items.push({ label: "Recusar pedidos abertos", icon: Ban, onSelect: () => setRefuseAll(reward), tone: "danger" });
+    items.push({ label: "Estoque", icon: Boxes, onSelect: () => stock.open(reward) });
+    if (reward.publishedAt) items.push({ label: "Recusar pedidos abertos", icon: Ban, onSelect: () => refuseAll.open(reward), tone: "danger" });
     items.push({ label: "Apagar", icon: Trash2, onSelect: () => askDelete(reward), tone: "danger" });
     return items;
   }
@@ -330,7 +334,7 @@ export function CatalogTab({
       <SectionCard id="titulo-catalogo" title="Catálogo" meta={list ? countLabel(list.length, "recompensa", "recompensas") : undefined}>
         {canEdit ? (
           <div className="flex flex-wrap gap-2 border-b border-line px-5 py-4">
-            <Button size="sm" variant="primary" onClick={() => setDialog({ reward: null })}>
+            <Button size="sm" variant="primary" onClick={() => dialog.open({ reward: null })}>
               <Plus aria-hidden="true" className="size-4" />
               Nova recompensa
             </Button>
@@ -362,7 +366,7 @@ export function CatalogTab({
                 className="p-0"
                 action={
                   canEdit ? (
-                    <Button size="sm" variant="primary" onClick={() => setDialog({ reward: null })}>
+                    <Button size="sm" variant="primary" onClick={() => dialog.open({ reward: null })}>
                       Nova recompensa
                     </Button>
                   ) : null
@@ -382,7 +386,7 @@ export function CatalogTab({
       >
         {canEdit ? (
           <div className="flex flex-wrap gap-2 border-b border-line px-5 py-4">
-            <Button size="sm" variant="secondary" onClick={() => setDialog({ reward: null, prize: true })}>
+            <Button size="sm" variant="secondary" onClick={() => dialog.open({ reward: null, prize: true })}>
               <Award aria-hidden="true" className="size-4" />
               Nova recompensa para prêmios
             </Button>
@@ -412,38 +416,42 @@ export function CatalogTab({
       </SectionCard>
 
       <RewardDialog
-        request={canEdit ? dialog : null}
+        request={dialog.request}
         events={eventMap}
         now={now}
-        onClose={() => setDialog(null)}
+        onClose={dialog.close}
         onSaved={(message) => {
-          setDialog(null);
+          dialog.close();
           onChanged(message);
         }}
+        onOrphan={onReload}
       />
       <ConfirmDialog
-        request={canEdit ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           onChanged(message);
         }}
       />
       <StockDialog
-        reward={canEdit ? stock : null}
-        onClose={() => setStock(null)}
+        reward={stock.request}
+        onClose={stock.close}
         onDone={(message) => {
-          setStock(null);
+          stock.close();
           onChanged(message);
         }}
         onUncertain={onReload}
       />
       <RefuseAllDialog
-        reward={canEdit ? refuseAll : null}
+        key={`recusar-todos-${refuseAll.key}`}
+        reward={refuseAll.request}
         onClose={(summary) => {
-          setRefuseAll(null);
+          refuseAll.close();
           if (summary) onChanged(summary);
         }}
+        onOrphan={onReload}
       />
       <RewardView reward={viewing} event={viewing?.eventId ? (eventMap?.get(viewing.eventId) ?? null) : null} now={now} onClose={() => setViewing(null)} />
     </div>
@@ -525,11 +533,12 @@ function StockBody({ reward, onClose, onDone, onUncertain }: { reward: Reward; o
  * (desmarcada por padrão) e a recusa de cada pedido aberto, um por vez, com o
  * progresso e o resumo. Só com a recompensa encerrada.
  */
-function RefuseAllDialog({ reward, onClose }: { reward: Reward | null; onClose: (summary: string | null) => void }) {
-  return reward ? <RefuseAllBody key={reward.id} reward={reward} onClose={onClose} /> : null;
+function RefuseAllDialog({ reward, onClose, onOrphan }: { reward: Reward | null; onClose: (summary: string | null) => void; onOrphan: () => void }) {
+  return reward ? <RefuseAllBody reward={reward} onClose={onClose} onOrphan={onOrphan} /> : null;
 }
 
-function RefuseAllBody({ reward, onClose }: { reward: Reward; onClose: (summary: string | null) => void }) {
+/** O lote para antes da próxima chamada quando o diálogo sai da tela (a permissão de editar caiu), e a tela lê de novo. */
+function RefuseAllBody({ reward, onClose, onOrphan }: { reward: Reward; onClose: (summary: string | null) => void; onOrphan: () => void }) {
   const mounted = useMountedRef();
   const open = useLoad(useCallback(() => getOpenRedemptionsOf(reward.id), [reward.id]));
   const [reason, setReason] = useState("");
@@ -557,9 +566,12 @@ function RefuseAllBody({ reward, onClose }: { reward: Reward; onClose: (summary:
         const response = await setRedemptionStatus({ redemptionId: item.code, status: "refused", reason: checked.value, restock });
         return response.status === "refused" ? "done" : "unchanged";
       },
-      { onProgress: setProgress, stopOn: (error) => mayHaveRunOnServer(error), shouldStop: () => stop.current },
+      { onProgress: setProgress, stopOn: (error) => mayHaveRunOnServer(error), shouldStop: () => stop.current || !mounted.current },
     );
-    if (!mounted.current) return;
+    if (!mounted.current) {
+      onOrphan();
+      return;
+    }
     setSummary(result);
     setRunning(false);
     setStopping(false);

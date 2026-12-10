@@ -11,7 +11,7 @@ const LOCAL = { type: "LOCAL" };
 const SESSION = { type: "SESSION" };
 
 mock.module("firebase/auth", {
-  namedExports: {
+  exports: {
     browserLocalPersistence: LOCAL,
     browserSessionPersistence: SESSION,
     setPersistence: async (instance, persistence) => {
@@ -31,7 +31,7 @@ mock.module("firebase/auth", {
 });
 
 mock.module("@/lib/firebase", {
-  namedExports: { auth: () => fakeAuth },
+  exports: { auth: () => fakeAuth },
 });
 
 const { reauthenticate, sessionAuthTime, signInForInvite, signInWithPassword } = await import("@/lib/session");

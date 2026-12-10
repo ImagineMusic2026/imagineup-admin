@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox, Field, Radio, SelectInput, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { RefreshButton } from "@/components/ui/refresh-button";
+import { useFocusRescue } from "@/components/ui/use-focus-rescue";
 import { useLoad } from "@/components/ui/use-load";
 import { useMountedRef } from "@/components/ui/use-mounted-ref";
 import { usePagedList } from "@/components/ui/use-paged-list";
@@ -120,19 +121,29 @@ function FanModerationContent({ member, uid }: { member: StaffMember; uid: strin
 
   // Cada releitura troca o `round`, que as leituras recebem como chave de
   // releitura: elas leem de novo com o dado na tela, sem passar por "Carregando".
+  // A volta da conexão depois de uma leitura que falhou marca a releitura, como
+  // as ações: com um diálogo aberto ela espera, para não mudar o texto dele (a
+  // contagem do "Ocultar todos", o @ da troca).
+  const online = { onOnline: () => setPendingRefresh(true) };
   const profile = useLoad(
     useCallback(() => getFanProfile(uid), [uid]),
     round,
+    online,
   );
   const visible = useLoad(
     useCallback(() => countVisibleComments(uid), [uid]),
     round,
+    online,
   );
   // A denúncia de perfil do fã, pelo id (29.7); sem item, nada sobre perfil.
   const profileReport = useLoad(
     useCallback(() => getProfileQueueItem(uid), [uid]),
     round,
+    online,
   );
+  // A releitura que tira o botão que abriu o diálogo (a foto tirada, a bio
+  // apagada) leva o foco ao título da página, em vez de deixá-lo no `body`.
+  useFocusRescue();
   const fan = profile.state.status === "ready" ? profile.state.data : null;
   const visibleCount = visible.state.status === "ready" ? visible.state.data : null;
   // As datas contam da última leitura do fã (a do "Atualizado às"), também
@@ -899,6 +910,9 @@ function FanComments({
   const names = useLoad(useCallback(() => getArtistNames(seesArtists), [seesArtists]));
   const load = useCallback((after: PageCursor | null) => getFanCommentsPage(uid, after), [uid]);
   const list = usePagedList(load, (item: CommentRow) => `${item.postId}/${item.commentId}`, { one: "comentário carregado", many: "comentários carregados" }, round);
+  // A lista relida do topo não traz mais a linha da página 2 que abriu a
+  // confirmação: o foco vai ao título da página.
+  useFocusRescue();
   function moderate(item: CommentRow, action: "hide" | "restore") {
     const hide = action === "hide";
     onAsk({

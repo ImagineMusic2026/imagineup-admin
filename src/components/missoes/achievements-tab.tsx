@@ -10,7 +10,7 @@ import { DataFreshness } from "@/components/painel/data-freshness";
 import { SectionCard } from "@/components/painel/section-card";
 import { ActionsMenu, type MenuAction } from "@/components/ui/actions-menu";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, type ConfirmRequest } from "@/components/ui/confirm-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Detail, DetailList } from "@/components/ui/detail-list";
 import { Dialog } from "@/components/ui/dialog";
@@ -18,6 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { PeriodPicker, DEFAULT_PERIOD, type PeriodDays } from "@/components/ui/period-picker";
 import { StatusChip, type StatusStyle } from "@/components/ui/status-chip";
+import { useConfirmRequest, useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import {
   ACHIEVEMENT_STATE_LABELS,
@@ -74,9 +75,11 @@ export function AchievementsTab({
   const stored = catalog.version > 0;
   const editable = canEdit && stored;
   const [days, setDays] = useState<PeriodDays>(DEFAULT_PERIOD);
-  const [dialog, setDialog] = useState<AchievementDialogRequest | null>(null);
   const [viewing, setViewing] = useState<Achievement | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  // O formulário e a confirmação fecham de vez quando a permissão de editar
+  // cai; a resposta que chega com a confirmação fora da tela lê de novo.
+  const dialog = useEditRequest<AchievementDialogRequest>(editable);
+  const confirm = useConfirmRequest(editable, onReload);
   const [order, setOrder] = useState<{ ids: string[]; version: number } | null>(null);
   const [moving, setMoving] = useState(false);
   const [announcement, setAnnouncement] = useState<{ key: number; text: string } | null>(null);
@@ -107,7 +110,7 @@ export function AchievementsTab({
   function askStatus(achievement: Achievement, status: "active" | "archived") {
     const publishing = status === "active";
     // A de sequência com a chave desligada fica publicada, mas só chega aos fãs quando o check-in ligar: a confirmação e o aviso dizem isso.
-    setConfirm({
+    confirm.open({
       title: publishing ? `Publicar ${achievement.title}?` : `Arquivar ${achievement.title}?`,
       body: publishing ? publishConfirmText(achievement, checkinEnabled) : "A conquista sai do app e do total de conquistas. Quem já ganhou continua com ela.",
       confirmLabel: publishing ? "Publicar" : "Arquivar",
@@ -149,7 +152,7 @@ export function AchievementsTab({
   }
 
   function actionsOf(achievement: Achievement): MenuAction[] {
-    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => setDialog({ achievement, version }) }];
+    const items: MenuAction[] = [{ label: "Editar", icon: Pencil, onSelect: () => dialog.open({ achievement, version }) }];
     if (achievement.status !== "active") items.push({ label: "Publicar", icon: Send, onSelect: () => askStatus(achievement, "active") });
     if (achievement.status !== "archived") items.push({ label: "Arquivar", icon: Archive, onSelect: () => askStatus(achievement, "archived"), tone: "danger" });
     return items;
@@ -226,7 +229,7 @@ export function AchievementsTab({
           {!stored ? <p className="m-0 text-sm text-fg/70">{NO_ACHIEVEMENTS_TEXT}</p> : null}
           {editable ? (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" onClick={() => setDialog({ achievement: null, version })}>
+              <Button size="sm" variant="primary" onClick={() => dialog.open({ achievement: null, version })}>
                 <Plus aria-hidden="true" className="size-4" />
                 Nova conquista
               </Button>
@@ -254,7 +257,7 @@ export function AchievementsTab({
               className="p-0"
               action={
                 editable ? (
-                  <Button size="sm" variant="primary" onClick={() => setDialog({ achievement: null, version })}>
+                  <Button size="sm" variant="primary" onClick={() => dialog.open({ achievement: null, version })}>
                     Nova conquista
                   </Button>
                 ) : null
@@ -267,20 +270,21 @@ export function AchievementsTab({
       </SectionCard>
 
       <AchievementDialog
-        request={editable ? dialog : null}
+        request={dialog.request}
         levels={levels}
         checkinEnabled={checkinEnabled}
-        onClose={() => setDialog(null)}
+        onClose={dialog.close}
         onSaved={(message) => {
-          setDialog(null);
+          dialog.close();
           onChanged(message);
         }}
       />
       <ConfirmDialog
-        request={editable ? confirm : null}
-        onClose={() => setConfirm(null)}
+        key={`confirmar-${confirm.key}`}
+        request={confirm.request}
+        onClose={confirm.close}
         onDone={(message) => {
-          setConfirm(null);
+          confirm.close();
           onChanged(message);
         }}
       />

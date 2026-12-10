@@ -171,6 +171,10 @@ export function AdjustDialog({
     ...centrals.map((item) => item.artistId),
     ...[...(artists?.keys() ?? [])].filter((id) => !centrals.some((item) => item.artistId === id)),
   ];
+  // A central escolhida continua na lista mesmo quando sai dos nomes (a seção
+  // Artistas caiu com o diálogo aberto, e o rascunho some da leitura): o
+  // select mostra para onde o ajuste vai, pelo @, em vez de "Sem central".
+  if (shown.artistId && !centralOptions.includes(shown.artistId)) centralOptions.push(shown.artistId);
   const preview = [
     beforeAfter("Saldo", balance, delta(shown.balance)),
     beforeAfter("XP", xp, delta(shown.xp)),

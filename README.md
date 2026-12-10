@@ -33,6 +33,15 @@ No Claude Code, a configuração `imagineup-admin` do `.claude/launch.json` (loc
 
 Antes de publicar, rode os quatro: `lint`, `typecheck`, `test` e `build`.
 
+### ESLint 10 (plano)
+
+O painel está no ESLint 9.39, que o npm já marca como sem suporte, com o `eslint-config-next` 16.4.6, a versão do `next`. A troca para o ESLint 10 vai junto com o `eslint-config-next`, sempre na mesma versão do `next`.
+
+- **O que trava.** Três plugins que o `eslint-config-next` traz ainda não declaram o ESLint 10 (consulta de 10/12/2026): `eslint-plugin-react` 7.37.5, `eslint-plugin-import` 2.32.0 e `eslint-plugin-jsx-a11y` 6.10.2, todos com teto no 9. Os outros (`eslint-plugin-react-hooks` 7.1, `typescript-eslint` 8.75 e `eslint-import-resolver-typescript`) já aceitam o 10. Nem o `eslint-config-next` 16.5.1 nem o canário 16.6 trocam esses três.
+- **O ensaio.** Numa cópia do repositório, o ESLint 10.16.0 com o `eslint.config.mjs` de hoje passou o repositório inteiro, e as regras continuam disparando (a `no-restricted-imports` do `getDocs`, a `@next/next/no-img-element` e a `jsx-a11y/alt-text`). O `npm install` e o `npm ci` passam com avisos de peer (`ERESOLVE overriding peer dependency`), sem `--force` nem `overrides`.
+- **Quando.** Junto com a subida do Next para a 16.5 ou depois, assim que os três plugins declararem o 10: o `eslint` vai para o 10 e o `eslint-config-next` para a versão do `next`, e o `npm ci` do CI e da Vercel fica sem avisos. Quem aceitar os avisos de peer antes disso já pode trocar hoje.
+- **Como.** Conferir os tetos com `npm view eslint-plugin-react peerDependencies` (e o mesmo para `eslint-plugin-import` e `eslint-plugin-jsx-a11y`), rodar `npm i -D eslint@10 eslint-config-next@<versão do next>` e depois os quatro scripts acima. O PR leva o `package-lock.json`, e o `eslint.config.mjs` continua sem `FlatCompat`.
+
 ## Variáveis de ambiente
 
 Ficam em `.env.local` (fora do git). O `.env.example` tem só os nomes.
@@ -78,7 +87,9 @@ imagineup-admin/
       equipe/                  equipe e convites (só admin)
   src/components/
     ui/                        botão, campos (texto, lista, interruptor), avisos, diálogo,
-                               confirmação, menu, copiar link, lista em tempo real;
+                               confirmação, menu, copiar link, lista em tempo real,
+                               pedido de diálogo que fecha quando a permissão cai
+                               (use-edit-request);
                                do bloco 11: leitura única (use-load, use-paged-list),
                                cartões de número, gráficos de barras, período, tabela
                                com "Carregar mais", busca, filtros, selo de situação,

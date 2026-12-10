@@ -17,6 +17,7 @@ import { FilterChips } from "@/components/ui/filter-bar";
 import { Notice } from "@/components/ui/notice";
 import { RefreshButton } from "@/components/ui/refresh-button";
 import { Tabs } from "@/components/ui/tabs";
+import { useEditRequest } from "@/components/ui/use-edit-request";
 import { useLoad } from "@/components/ui/use-load";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { UNCERTAIN_RETRY_TEXT, reasonOf } from "@/lib/errors";
@@ -79,12 +80,12 @@ function SupportContent({ member }: { member: StaffMember }) {
   const [reader] = useState<FanProfileReader>(createSupportFanReader);
   // O aviso de sucesso; a recusa aparece dentro do diálogo, com a frase do servidor.
   const [notice, setNotice] = useState<{ key: number; text: string } | null>(null);
-  // A confirmação aberta e a mensagem dela, que sai da aba quando a ação dá certo.
-  const [asking, setAsking] = useState<{ id: string; request: ConfirmRequest } | null>(null);
-  const [confirmKey, setConfirmKey] = useState(0);
+  // A confirmação aberta e a mensagem dela, que sai da aba quando a ação dá
+  // certo. Ela fecha de vez quando a permissão de editar cai.
+  const asking = useEditRequest<{ id: string; request: ConfirmRequest }>(canEdit);
   // Uma falha incerta (ou a resposta que chegou com o diálogo fora da tela): a lista é lida de novo quando o diálogo fecha.
   const [stale, setStale] = useState(false);
-  if (stale && (asking === null || !canEdit)) {
+  if (stale && asking.request === null) {
     setStale(false);
     setListVersion((value) => value + 1);
     setCountVersion((value) => value + 1);
@@ -155,8 +156,7 @@ function SupportContent({ member }: { member: StaffMember }) {
       blocksRetry: (failure) => isMessageGone(reasonOf(failure)),
       onOrphan: () => setStale(true),
     };
-    setAsking({ id: message.id, request });
-    setConfirmKey((value) => value + 1);
+    asking.open({ id: message.id, request });
   }
 
   const subtitle = count.state.status === "ready" ? openCountText(count.state.data) : INFO.description;
@@ -223,12 +223,12 @@ function SupportContent({ member }: { member: StaffMember }) {
       />
 
       <ConfirmDialog
-        key={`confirmar-${confirmKey}`}
-        request={canEdit ? (asking?.request ?? null) : null}
-        onClose={() => setAsking(null)}
+        key={`confirmar-${asking.key}`}
+        request={asking.request?.request ?? null}
+        onClose={asking.close}
         onDone={(message) => {
-          if (asking) hide(asking.id);
-          setAsking(null);
+          if (asking.request) hide(asking.request.id);
+          asking.close();
           setCountVersion((value) => value + 1);
           show(message);
         }}

@@ -9,7 +9,7 @@ import "./alias.mjs";
 
 const calls = [];
 mock.module("@/lib/callable", {
-  namedExports: {
+  exports: {
     LONG_CALL_TIMEOUT_MS: 130_000,
     call: async (name, data) => {
       calls.push([name, data]);
